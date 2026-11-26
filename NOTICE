@@ -1,0 +1,15 @@
+amt-kvm-console
+Copyright 2026 amt-kvm-console contributors
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+This product includes third-party software, unmodified, under its own licenses:
+
+- noVNC 1.6.0 (ui/static/novnc/core), Mozilla Public License 2.0.
+  https://github.com/novnc/noVNC — license text: ui/static/novnc/LICENSE.txt
+- pako (ui/static/novnc/vendor/pako), MIT License.
+  https://github.com/nodeca/pako — license text: ui/static/novnc/vendor/pako/LICENSE
+
+Protocol references (no code copied verbatim): the AMT redirection handshake
+follows amt-tools (github.com/atdt/amt-tools) and Intel Device Management
+Toolkit Console (Apache-2.0); kvmd API usage follows kvm-cli
+(github.com/roboalchemist/kvm-cli).

@@ -1,0 +1,7 @@
+/amt-kvm-console
+/rfbprobe
+/local/
+*.env
+.env*
+config.yaml
+!config.example.yaml
