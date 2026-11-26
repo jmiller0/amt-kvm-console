@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node Console</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Node Console</h1>
+  <div id="stopbox">
+    <button id="stop" class="danger" title="Refuse all agent input and power actions">Emergency stop</button>
+  </div>
+  <form method="post" action="/logout"><button class="plain">Log out</button></form>
+</header>
+<div id="stopbanner" class="banner hidden">
+  <strong>Emergency stop active.</strong> <span id="stopinfo"></span>
+  Agent input and agent power actions are refused.
+  <button id="clearstop">Clear stop</button>
+</div>
+<main>
+  <aside>
+    <h2>Hosts</h2>
+    <ul id="hosts"></ul>
+    <section id="glkvm" class="hidden">
+      <h2>GL.iNet KVM</h2>
+      <p id="glkvmstate"></p>
+      <label>Cabled to
+        <select id="glkvmhost"></select>
+      </label>
+      <button id="glkvmattach">Record move</button>
+      <button id="glkvmconfirm" class="hidden">Screen shows <span id="glkvmconfirmhost"></span>: confirm</button>
+      <p class="hint">After moving the cable: record the move, open the host, check the screen, then confirm. Input over the KVM stays refused until confirmed.</p>
+    </section>
+  </aside>
+  <section id="view">
+    <div id="toolbar" class="hidden">
+      <strong id="vhost"></strong>
+      <span id="vpath" class="badge"></span>
+      <span id="vctl" class="badge"></span>
+      <span class="spacer"></span>
+      <button id="take">Take control</button>
+      <button id="release" class="hidden">Release control</button>
+      <select id="sendkey" title="Send a key (needs control)">
+        <option value="">Send key…</option>
+        <option value="cad">Ctrl+Alt+Del</option>
+        <option value="0xFFBF">F2</option>
+        <option value="0xFFC9">F12</option>
+        <option value="0xFFC6">F9</option>
+        <option value="0xFFC7">F10</option>
+        <option value="0xFFFF">Delete</option>
+        <option value="0xFF1B">Esc</option>
+        <option value="0xFF0D">Enter</option>
+      </select>
+      <span class="menu">
+        <button id="powerbtn">Power ▾</button>
+        <span id="powermenu" class="hidden">
+          <button data-power="on">On</button>
+          <button data-power="reset">Reset</button>
+          <button data-power="cycle">Cycle</button>
+          <button data-power="off" class="danger">Off</button>
+        </span>
+      </span>
+      <a id="shot" href="#" target="_blank" rel="noopener">Screenshot</a>
+      <button id="full">Full screen</button>
+    </div>
+    <div id="status" class="status">Pick a host.</div>
+    <div id="screen"></div>
+  </section>
+</main>
+<section id="auditbox">
+  <h2>Activity</h2>
+  <table><tbody id="audit"></tbody></table>
+</section>
+<dialog id="confirm">
+  <form method="dialog">
+    <p id="confirmtext"></p>
+    <label id="confirmtypebox">Type the host name to confirm: <input id="confirmtype" autocomplete="off"></label>
+    <menu><button value="cancel">Cancel</button> <button id="confirmok" value="ok" class="danger">Do it</button></menu>
+  </form>
+</dialog>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
