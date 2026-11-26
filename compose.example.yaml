@@ -1,0 +1,16 @@
+services:
+  amt-kvm-console:
+    image: ghcr.io/jmiller0/amt-kvm-console:main
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config:/config:ro      # config.yaml + amt-ca.crt
+      - data:/data
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      AGENT_TOKEN: ${AGENT_TOKEN}
+      AMT_PASSWORD_NODE_A: ${AMT_PASSWORD_NODE_A}
+      GLKVM_PASSWORD: ${GLKVM_PASSWORD}
+volumes:
+  data:

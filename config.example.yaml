@@ -1,0 +1,37 @@
+# amt-kvm-console configuration. Host facts live here; secrets never do:
+# every secret is named by an environment variable.
+#
+# Required environment:
+#   ADMIN_PASSWORD   owner login (12+ chars)
+#   AGENT_TOKEN      bearer token for the API and MCP endpoint (24+ chars)
+#   one variable per password_env below
+
+listen: ":8080"
+data_dir: /data              # audit.jsonl and state.json (emergency stop survives restarts)
+amt_ca_file: /config/amt-ca.crt   # CA that signed the AMT TLS certificates (public cert only)
+idle_timeout: 90s            # keep a console session this long after its last user
+power_poll: 60s              # background AMT power-state refresh
+agent_lease: 120s            # agent control lapses after this much input silence
+
+hosts:
+  # A host with Intel AMT (server-only TLS on 16993/16995, digest auth).
+  - name: node-a
+    description: Example AMT host
+    amt:
+      address: 10.0.0.60          # where AMT answers
+      server_name: node-a-amt     # DNS name its certificate carries (verified)
+      legacy_tls: true            # ME 11 needs RSA key-exchange cipher suites
+      username: admin
+      password_env: AMT_PASSWORD_NODE_A
+  # A host without AMT: reachable only while the IP-KVM is cabled to it.
+  - name: node-b
+
+# Optional PiKVM-compatible IP-KVM (GL.iNet Comet and similar), movable between hosts.
+glkvm:
+  url: https://10.0.0.149
+  username: admin
+  password_env: GLKVM_PASSWORD
+  # SHA-256 of the device's TLS certificate (it is self-signed):
+  #   openssl s_client -connect 10.0.0.149:443 </dev/null | openssl x509 -noout -fingerprint -sha256
+  pin_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  fps: 4
