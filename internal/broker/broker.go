@@ -72,6 +72,7 @@ type Host struct {
 	ctl      *controller
 	preempt  uint64 // bumps when control is taken away
 	rejected int
+	views    map[Actor]int // open viewer connections per actor
 
 	powerState int
 	powerErr   string
@@ -276,6 +277,8 @@ func (b *Broker) ServeViewer(ctx context.Context, host string, actor Actor, rw i
 	}
 	f, done, release := s.Acquire(true)
 	defer release()
+	b.viewerJoined(h, actor)
+	defer b.viewerLeft(h, actor)
 	wait, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	for {
@@ -303,9 +306,37 @@ func (b *Broker) ServeViewer(ctx context.Context, host string, actor Actor, rw i
 	}()
 	b.audit.Add(actor.String(), host, "view", backend.Name(), "ok")
 	v := &Viewer{b: b, h: h, actor: actor, backend: backend, viaGLKVM: via}
-	err = rfb.Serve(ctx, rw, f, host, v)
-	b.ReleaseIfHolder(host, actor)
-	return err
+	return rfb.Serve(ctx, rw, f, host, v)
+}
+
+// ControlGrace is how long a viewer's control outlives its last connection.
+// The browser reconnects after an upstream drop (AMT resets, service
+// restarts) and keeps control if it is back within this time.
+var ControlGrace = 30 * time.Second
+
+func (b *Broker) viewerJoined(h *Host, a Actor) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if h.views == nil {
+		h.views = map[Actor]int{}
+	}
+	h.views[a]++
+}
+
+func (b *Broker) viewerLeft(h *Host, a Actor) {
+	b.mu.Lock()
+	if h.views[a]--; h.views[a] <= 0 {
+		delete(h.views, a)
+	}
+	b.mu.Unlock()
+	time.AfterFunc(ControlGrace, func() {
+		b.mu.Lock()
+		gone := h.views[a] == 0
+		b.mu.Unlock()
+		if gone {
+			b.ReleaseIfHolder(h.Name, a)
+		}
+	})
 }
 
 // ---------------------------------------------------------------- control
