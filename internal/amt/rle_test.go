@@ -3,6 +3,7 @@ package amt
 import (
 	"bytes"
 	"compress/flate"
+	"compress/zlib"
 	"encoding/binary"
 	"testing"
 )
@@ -127,5 +128,20 @@ func TestRLEStoredBlockOutsideStream(t *testing.T) {
 	}
 	if got[63] != 0x07E0 {
 		t.Fatalf("got %#x", got[63])
+	}
+}
+
+func TestRLEZlibHeader(t *testing.T) {
+	var out bytes.Buffer
+	zw, _ := zlib.NewWriterLevel(&out, zlib.BestSpeed)
+	zw.Write(append([]byte{1}, pix(0x001F)...))
+	zw.Flush()
+	var d rleDecoder
+	got, err := d.decode(out.Bytes(), 4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[15] != 0x001F {
+		t.Fatalf("got %#x", got[15])
 	}
 }

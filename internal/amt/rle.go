@@ -66,6 +66,10 @@ func (d *rleDecoder) decode(data []byte, w, h int) ([]uint16, error) {
 		if d.src == nil {
 			d.src = &chunkSource{}
 			d.zr = flate.NewReader(d.src)
+			// The stream may open with a 2-byte zlib header; flate wants raw deflate.
+			if len(data) >= 2 && data[0]&0x0F == 8 && (uint16(data[0])<<8|uint16(data[1]))%31 == 0 {
+				data = data[2:]
+			}
 		}
 		d.src.buf = append(d.src.buf, data...)
 		r = d.zr

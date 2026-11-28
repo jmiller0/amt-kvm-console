@@ -190,7 +190,8 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 					if err != nil {
 						f.EndBatch()
 						k.noRLE.Store(true)
-						slog.Warn("AMT RLE decode failed; next session uses raw encoding", "err", err)
+						slog.Warn("AMT RLE decode failed; next session uses raw encoding", "err", err,
+							"rect", fmt.Sprintf("%dx%d@%d,%d", rw, rh, x, y), "len", n, "head", fmt.Sprintf("% x", zbuf[:min(n, 16)]))
 						return fmt.Errorf("RLE decode: %w", err)
 					}
 					put565(f, x, y, rw, rh, t)
