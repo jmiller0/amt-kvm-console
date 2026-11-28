@@ -235,3 +235,19 @@ func TestGLKVMGuard(t *testing.T) {
 		t.Fatalf("glkvm keys = %d", n)
 	}
 }
+
+func TestGLKVMRecordSurvivesRestart(t *testing.T) {
+	b, _, _ := testBroker(t)
+	if err := b.AttachGLKVM("beta", owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ConfirmGLKVM("beta", owner); err != nil {
+		t.Fatal(err)
+	}
+	b2, _, _ := testBroker(t)
+	b2.cfg = b.cfg // same data dir
+	b2.loadState()
+	if b2.glkvmHost != "beta" || !b2.glkvmOK {
+		t.Fatalf("after restart: host=%q confirmed=%v", b2.glkvmHost, b2.glkvmOK)
+	}
+}

@@ -127,6 +127,12 @@ type persisted struct {
 	Stopped   bool      `json:"stopped"`
 	StoppedBy string    `json:"stopped_by,omitempty"`
 	StoppedAt time.Time `json:"stopped_at,omitempty"`
+	// The GL.iNet KVM record survives restarts: the cable does not move when
+	// the service does.
+	GLKVMHost        string    `json:"glkvm_host,omitempty"`
+	GLKVMConfirmed   bool      `json:"glkvm_confirmed,omitempty"`
+	GLKVMAttachedAt  time.Time `json:"glkvm_attached_at,omitempty"`
+	GLKVMConfirmedAt time.Time `json:"glkvm_confirmed_at,omitempty"`
 }
 
 func (b *Broker) statePath() string { return filepath.Join(b.cfg.DataDir, "state.json") }
@@ -139,11 +145,14 @@ func (b *Broker) loadState() {
 	var p persisted
 	if json.Unmarshal(raw, &p) == nil {
 		b.stopped, b.stoppedBy, b.stoppedAt = p.Stopped, p.StoppedBy, p.StoppedAt
+		if _, ok := b.hosts[p.GLKVMHost]; ok && b.glkvm != nil {
+			b.glkvmHost, b.glkvmOK, b.glkvmAt, b.glkvmOKAt = p.GLKVMHost, p.GLKVMConfirmed, p.GLKVMAttachedAt, p.GLKVMConfirmedAt
+		}
 	}
 }
 
 func (b *Broker) saveStateLocked() {
-	raw, _ := json.Marshal(persisted{b.stopped, b.stoppedBy, b.stoppedAt})
+	raw, _ := json.Marshal(persisted{b.stopped, b.stoppedBy, b.stoppedAt, b.glkvmHost, b.glkvmOK, b.glkvmAt, b.glkvmOKAt})
 	tmp := b.statePath() + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
 		err = os.Rename(tmp, b.statePath())
@@ -451,6 +460,7 @@ func (b *Broker) AttachGLKVM(host string, a Actor) error {
 			h.preempt++
 		}
 	}
+	b.saveStateLocked()
 	b.mu.Unlock()
 	b.glkvmSession.Kill()
 	b.audit.Add(a.String(), host, "glkvm-attach", "unconfirmed", "ok")
@@ -470,6 +480,7 @@ func (b *Broker) ConfirmGLKVM(host string, a Actor) error {
 		return fmt.Errorf("GL.iNet KVM is recorded on %q, not %q: attach first", cur, host)
 	}
 	b.glkvmOK, b.glkvmOKAt = true, time.Now().UTC()
+	b.saveStateLocked()
 	b.mu.Unlock()
 	b.audit.Add(a.String(), host, "glkvm-confirm", "", "ok")
 	return nil
