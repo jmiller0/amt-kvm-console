@@ -141,6 +141,7 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 			start := time.Now()
 			// Viewers hear about this update once it is complete, not tile by tile.
 			f.BeginBatch()
+			sized := false
 			for i := 0; i < rects; i++ {
 				if _, err := io.ReadFull(r, buf[:12]); err != nil {
 					f.EndBatch()
@@ -196,6 +197,7 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 					}
 					put565(f, x, y, rw, rh, t)
 				case -223: // DesktopSize
+					sized = true
 					w, h = rw, rh
 					f.Resize(w, h)
 					k.mu.Lock()
@@ -207,6 +209,14 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 				}
 			}
 			f.EndBatch()
+			if sized {
+				// After DesktopSize AMT sends pixels only for a fresh full request
+				// (MeshCommander does the same); the frame is not ready yet.
+				if err := k.request(s, false, w, h); err != nil {
+					return err
+				}
+				continue
+			}
 			f.MarkReady()
 			// Pace requests a little so an idle screen does not spin.
 			if d := 40*time.Millisecond - time.Since(start); d > 0 {
