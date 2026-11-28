@@ -21,6 +21,7 @@ type Framebuffer struct {
 	gen   uint64 // bumps on every resize
 	subs  map[*Sub]struct{}
 	wait  chan struct{} // closed when ready becomes true
+	batch bool          // between BeginBatch and EndBatch: collect dirty areas, notify once
 }
 
 // New returns an empty, not-ready framebuffer.
@@ -107,7 +108,29 @@ func (f *Framebuffer) Update(r image.Rectangle, write func(pix []byte, stride in
 	write(f.pix, f.w*4)
 	for s := range f.subs {
 		s.addDirty(r)
-		s.poke()
+		if !f.batch {
+			s.poke()
+		}
+	}
+}
+
+// BeginBatch holds back change notifications until EndBatch, so viewers get
+// one whole upstream frame at a time instead of painting it tile by tile.
+func (f *Framebuffer) BeginBatch() {
+	f.mu.Lock()
+	f.batch = true
+	f.mu.Unlock()
+}
+
+// EndBatch notifies every subscriber that has pending changes.
+func (f *Framebuffer) EndBatch() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.batch = false
+	for s := range f.subs {
+		if len(s.dirty) > 0 || s.resized {
+			s.poke()
+		}
 	}
 }
 

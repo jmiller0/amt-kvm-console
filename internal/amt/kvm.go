@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jmiller0/amt-kvm-console/internal/fb"
@@ -23,6 +25,9 @@ type KVM struct {
 	mu     sync.Mutex
 	stream *Stream
 	w, h   int
+
+	// noRLE is set after an RLE decode error, so later sessions use raw only.
+	noRLE atomic.Bool
 }
 
 var (
@@ -98,9 +103,21 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 	if err := s.Write(pf); err != nil {
 		return err
 	}
-	if err := s.Write([]byte{2, 0, 0, 1, 0, 0, 0, 0}); err != nil {
+	// SetEncodings: RLE (16) when allowed, raw (AMT needs it listed), DesktopSize.
+	encs := []int32{0, -223}
+	if !k.noRLE.Load() {
+		encs = append([]int32{encRLE}, encs...)
+	}
+	m := binary.BigEndian.AppendUint16([]byte{2, 0}, uint16(len(encs)))
+	for _, e := range encs {
+		m = binary.BigEndian.AppendUint32(m, uint32(e))
+	}
+	if err := s.Write(m); err != nil {
 		return err
 	}
+	var rle rleDecoder
+	defer rle.Close()
+	var zbuf []byte
 	f.Resize(w, h)
 	k.mu.Lock()
 	k.stream, k.w, k.h = s, w, h
@@ -110,6 +127,7 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 	}
 
 	var px []byte
+	var tile []uint16
 	for {
 		if _, err := io.ReadFull(r, buf[:1]); err != nil {
 			return fmt.Errorf("session ended: %w", err)
@@ -121,8 +139,11 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 			}
 			rects := int(binary.BigEndian.Uint16(buf[1:]))
 			start := time.Now()
+			// Viewers hear about this update once it is complete, not tile by tile.
+			f.BeginBatch()
 			for i := 0; i < rects; i++ {
 				if _, err := io.ReadFull(r, buf[:12]); err != nil {
+					f.EndBatch()
 					return err
 				}
 				x, y := int(binary.BigEndian.Uint16(buf[0:])), int(binary.BigEndian.Uint16(buf[2:]))
@@ -136,24 +157,43 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 					}
 					px = px[:n]
 					if _, err := io.ReadFull(r, px); err != nil {
+						f.EndBatch()
 						return err
 					}
-					rect := image.Rect(x, y, x+rw, y+rh)
-					f.Update(rect, func(pix []byte, stride int) {
-						fw := stride / 4
-						if x+rw > fw || (y+rh)*stride > len(pix) {
-							return
-						}
-						for row := 0; row < rh; row++ {
-							src := px[row*rw*2 : (row+1)*rw*2]
-							dst := pix[(y+row)*stride+x*4:]
-							for c := 0; c < rw; c++ {
-								v := uint16(src[2*c]) | uint16(src[2*c+1])<<8
-								d := dst[c*4 : c*4+4]
-								d[0], d[1], d[2], d[3] = lut5[v>>11&31], lut6[v>>5&63], lut5[v&31], 0xFF
-							}
-						}
-					})
+					if cap(tile) < rw*rh {
+						tile = make([]uint16, rw*rh)
+					}
+					tile = tile[:rw*rh]
+					for i := range tile {
+						tile[i] = binary.LittleEndian.Uint16(px[2*i:])
+					}
+					put565(f, x, y, rw, rh, tile)
+				case encRLE:
+					if _, err := io.ReadFull(r, buf[:4]); err != nil {
+						f.EndBatch()
+						return err
+					}
+					n := int(binary.BigEndian.Uint32(buf[:4]))
+					if n > 1<<20 {
+						f.EndBatch()
+						return fmt.Errorf("RLE rectangle of %d bytes", n)
+					}
+					if cap(zbuf) < n {
+						zbuf = make([]byte, n)
+					}
+					zbuf = zbuf[:n]
+					if _, err := io.ReadFull(r, zbuf); err != nil {
+						f.EndBatch()
+						return err
+					}
+					t, err := rle.decode(zbuf, rw, rh)
+					if err != nil {
+						f.EndBatch()
+						k.noRLE.Store(true)
+						slog.Warn("AMT RLE decode failed; next session uses raw encoding", "err", err)
+						return fmt.Errorf("RLE decode: %w", err)
+					}
+					put565(f, x, y, rw, rh, t)
 				case -223: // DesktopSize
 					w, h = rw, rh
 					f.Resize(w, h)
@@ -161,9 +201,11 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 					k.w, k.h = w, h
 					k.mu.Unlock()
 				default:
+					f.EndBatch()
 					return fmt.Errorf("unexpected RFB encoding %d", enc)
 				}
 			}
+			f.EndBatch()
 			f.MarkReady()
 			// Pace requests a little so an idle screen does not spin.
 			if d := 40*time.Millisecond - time.Since(start); d > 0 {
@@ -195,6 +237,23 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 			return fmt.Errorf("unexpected RFB message %d", buf[0])
 		}
 	}
+}
+
+// put565 writes a w x h block of RGB565 pixels at (x, y).
+func put565(f *fb.Framebuffer, x, y, w, h int, px []uint16) {
+	f.Update(image.Rect(x, y, x+w, y+h), func(pix []byte, stride int) {
+		if x+w > stride/4 || (y+h)*stride > len(pix) {
+			return
+		}
+		for row := 0; row < h; row++ {
+			src := px[row*w : (row+1)*w]
+			dst := pix[(y+row)*stride+x*4:]
+			for c, v := range src {
+				d := dst[c*4 : c*4+4]
+				d[0], d[1], d[2], d[3] = lut5[v>>11&31], lut6[v>>5&63], lut5[v&31], 0xFF
+			}
+		}
+	})
 }
 
 func (k *KVM) request(s *Stream, incremental bool, w, h int) error {
