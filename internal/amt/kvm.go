@@ -128,6 +128,10 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 
 	var px []byte
 	var tile []uint16
+	// Monitor chooser: watched for the first minutes of a session only, where AMT shows it.
+	sessStart := time.Now()
+	var lastLook, lastPress time.Time
+	presses := 0
 	for {
 		if _, err := io.ReadFull(r, buf[:1]); err != nil {
 			return fmt.Errorf("session ended: %w", err)
@@ -218,6 +222,21 @@ func (k *KVM) Run(ctx context.Context, f *fb.Framebuffer) error {
 				continue
 			}
 			f.MarkReady()
+			if presses < 3 && time.Since(sessStart) < 3*time.Minute && time.Since(lastLook) >= time.Second {
+				lastLook = time.Now()
+				hit := false
+				f.Read(func(pix []byte, w, h int) { hit = isChooser(pix, w, h) })
+				if hit && time.Since(lastPress) >= 3*time.Second {
+					lastPress = time.Now()
+					presses++
+					slog.Info("AMT monitor chooser on screen; sending Enter to finish the session", "press", presses, "amt", k.Dialer.ServerName)
+					for _, down := range []bool{true, false} {
+						if err := k.Key(keyReturn, down); err != nil {
+							return err
+						}
+					}
+				}
+			}
 			// Pace requests a little so an idle screen does not spin.
 			if d := 40*time.Millisecond - time.Since(start); d > 0 {
 				select {
